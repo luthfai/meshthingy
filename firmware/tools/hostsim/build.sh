@@ -32,6 +32,7 @@ for d in "$fw"/meshtastic/.pio/libdeps/*/Crypto "$out"/libs/Crypto; do
 done
 if [ -z "$crypto" ]; then
   echo "Fetching rweather/Crypto for the host build (one-time)..."
+  mkdir -p "$out/libs"
   "$pio" lib --storage-dir "$out/libs" install "rweather/Crypto@0.4.0" >/dev/null
   crypto="$out/libs/Crypto"
 fi
