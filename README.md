@@ -377,6 +377,9 @@ Generated outputs are gitignored — regenerate them, or attach them to a releas
 > transmits with no antenna. Modules can differ, so check with the manufacturer
 > ([Heltec](https://heltec.org)) for yours. The other option is to leave the resistor
 > alone and plug an antenna into the module's own socket.
+>
+> The SMA pads are also too far apart for many connectors, see
+> [Known issues](#known-issues-in-r1).
 
 `D3`, `D4`, `D6` and `D7` sit in a block of four, and it's easy to fit one the wrong
 way round. `D4` must look exactly like `D7` above it, with its band on the left. If
@@ -434,6 +437,12 @@ You can also run stock Meshtastic: the board files and patches are in
 
 ## Known issues in R1
 
+- **The SMA connector (`J4`) has the wrong footprint: the gap between its pads is too
+  large** for the connector used on R1. The two ground pads are 8.5 mm apart, centre
+  to centre, with 7.0 mm between their inner edges, drawn for the Amphenol 132289.
+  Many edge-mount SMA connectors are narrower. Measure yours before you order boards,
+  and change the footprint to match. Or leave `J4` off and plug an antenna into the
+  LoRa module's own IPEX socket.
 - The charger's `~CHG` pin isn't connected, so the firmware works out "charging" and
   "full" from voltages instead of reading them. The next revision should wire
   `U6` pin 9 to `IO7` or `IO47`.

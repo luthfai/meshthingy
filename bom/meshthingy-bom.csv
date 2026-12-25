@@ -11,7 +11,7 @@
 10,1,J1,USB_C_16P,USB 2.0-only 16P Type-C Receptacle connector,G-Switch,GT-USB-7010ASV,USB_C_Receptacle_G-Switch_GT-USB-7010ASV,
 11,1,J2,BATT_Con,"JST-PH 2-pin horizontal, battery",JST,S2B-PH-K-S,JST_PH_S2B-PH-K_1x02_P2.00mm_Horizontal,
 12,1,J3,Conn_Coaxial,"U.FL receptacle, GPS antenna",Hirose,U.FL-R-SMT-1,U.FL_Hirose_U.FL-R-SMT-1_Vertical,
-13,1,J4,SMA_Con,"SMA edge-mount jack, LoRa antenna",Amphenol RF,132289,SMA_Amphenol_132289_EdgeMount,
+13,1,J4,SMA_Con,"SMA edge-mount jack, LoRa antenna",Amphenol RF,132289,SMA_Amphenol_132289_EdgeMount,"R1 footprint is too wide for many SMA jacks: verify that yours has ground legs 8.5 mm apart (centres)"
 14,1,L1,47nH,"Inductor, 0402",,,L_0402_1005Metric,GPS active-antenna bias choke
 15,1,L2,6.8uH,"Power inductor, 6x6 mm shielded",,,L_Changjiang_FNR6045S,"Buck inductor, Isat >= 1.5 A (e.g. Changjiang FNR6045S6R8MT)"
 16,1,LS1,Buzzer 8.5x8.5x3,"Magnetic buzzer/transducer, 8.5 x 8.5 mm",PUI Audio,SMT-0927-S-14-R,XDCR_SMT-0927-S-14-R,"Magnetic transducer, PWM driven - verify exact MPN"
