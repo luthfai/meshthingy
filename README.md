@@ -10,12 +10,11 @@
   <img src="docs/meshthingy-f.png" alt="meshthingy board, front view" width="820">
 </p>
 
-> [!WARNING]
-> **Rev R1 is currently in fabrication — nothing here has been tested yet.**
-> The schematic and layout are finished and pass DRC, but no board has been
-> assembled or powered up. Everything in this README (pin map, charger settings,
-> power latch behaviour, assembly notes) describes the design *as intended* and
-> may change after bring-up. Build one at your own risk.
+> [!NOTE]
+> **Rev R1 is built and working.** Two boards run the [firmware](firmware/) in this
+> repository, one as a pocket node and one plugged in as a fixed repeater, on a
+> live Meshtastic mesh. It's still a first revision: read
+> [Known issues](#known-issues-in-r1) before you order one.
 
 ## Project status
 
@@ -23,11 +22,16 @@
 | --- | --- |
 | Schematic | ✅ Done |
 | PCB layout | ✅ Done — 0 DRC violations, 0 unconnected items |
-| BOM | ✅ Done — a few part variants still to pick (see [Bill of materials](#bill-of-materials)) |
-| PCB fabrication | ⏳ In progress |
-| Assembly | ⬜ Not started |
-| Bring-up and testing | ⬜ Not started |
-| Firmware | 🚧 Work in progress |
+| PCB fabrication and assembly | ✅ Two R1 boards built |
+| Power, charging, USB, display, lever | ✅ Working |
+| LoRa radio | ✅ Working both ways — repeats packets for stock Meshtastic nodes, which repeat its own |
+| WiFi, Bluetooth, sensors | ✅ Working |
+| Firmware | ✅ [In this repository](firmware/), or run stock Meshtastic |
+| GPS performance, battery life, sleep current, range | ⬜ Not measured yet |
+
+**Quick links:** [Firmware](firmware/README.md) ·
+[Bill of materials](#bill-of-materials) · [Building it](#building-it) ·
+[Assembly notes](#assembly-notes) · [Pin map](#pin-map) · [License](#license)
 
 ---
 
@@ -43,17 +47,17 @@ private long-range walkie-talkie for text; a handful scattered across a valley,
 a campsite, a ridgeline, or a city block give everyone in that area a shared
 messaging network that keeps working when nothing else does.
 
-Because LoRa trades bandwidth for range and power, a node runs for **days** on a
-small Li-Ion cell and reaches **several kilometres** line-of-sight — far past
-Wi-Fi or Bluetooth, and without the power budget a cellular radio demands.
+LoRa trades bandwidth for range and power: it reaches **several kilometres**
+line-of-sight on a small Li-Ion cell — far past Wi-Fi or Bluetooth, and without
+the power budget a cellular radio demands.
 
 Typical uses: hiking and backcountry trips, sailing, off-road convoys, festival
 and event crews, neighbourhood emergency preparedness, and as a low-cost
 long-range telemetry link for remote sensors.
 
 The onboard GPS, environmental and motion sensors mean a node is useful even
-with nobody holding it — drop one on a hilltop as a solar-powered repeater and
-it becomes a weather station that also extends everyone's range.
+with nobody holding it — leave one plugged in by a high window and it becomes a
+weather station that also extends everyone's range.
 
 ## Features
 
@@ -323,10 +327,10 @@ lines / 76 placed parts, plus the off-board items (battery, antennas, vibration
 motor). It adds manufacturer part numbers where the footprint fixes the part,
 and a notes column with ratings and the reason behind each value.
 
-Still to pin down before ordering parts:
+Check these before ordering parts:
 
-- `U7` — pick the module variant (e.g. `-N8R2`, `-N16R8`). Avoid the 1.8 V `…V`
-  variants: IO47 and IO48 are in use.
+- `U7` — the firmware needs `ESP32-S3-WROOM-1-N16R8` (16 MB flash, 8 MB PSRAM).
+  Avoid the 1.8 V `…V` variants: IO47 and IO48 are in use.
 - `C16`, `C25` — voltage rating (≥ 10 V low-ESR tantalum).
 - `U4` — `HT-RA62-HF` for 863–928 MHz, `HT-RA62-LF` for 433/470 MHz.
 
@@ -363,6 +367,11 @@ Generated outputs are gitignored — regenerate them, or attach them to a releas
 
 ### Assembly notes
 
+`D3`, `D4`, `D6` and `D7` sit in a block of four, and it's easy to fit one the wrong
+way round. `D4` must look exactly like `D7` above it, with its band on the left. If
+`D4` is backwards the board still runs and charges, but plugging in USB doesn't turn
+it on and the firmware never sees USB. `bom/ibom.html` shows each diode's direction.
+
 `U3` (TPS62046) has a PowerPAD that must be soldered to the ground pad under it.
 The pad is a copper shape on the board rather than part of the footprint, so it has
 no paste aperture — tin it by hand, or add paste to the stencil, before reflowing U3.
@@ -387,16 +396,63 @@ into the ROM bootloader, short `B` while you tap `R`.
 
 ## Firmware
 
-🚧 **Work in progress.** There is no firmware for this board yet — it will target
-[Meshtastic](https://meshtastic.org) on the ESP32-S3 once the first boards are
-back from the fab and brought up. Until then, the [pin map](#pin-map) above is
-the reference for anyone writing a variant.
+<p align="center">
+  <img src="docs/firmware-screens.png" alt="Device screens: launcher, clock, weather, messages, nodes, GPS speed, level, battery, timer, graphs and WiFi" width="820">
+</p>
+
+The board's own firmware is in [firmware/](firmware/README.md). It joins the same
+mesh as stock Meshtastic devices, works with the Meshtastic phone app, and adds
+standalone apps, a web page and updates over WiFi. There are two builds: one for
+carrying around, and one for a **stationary repeater** that stays plugged in.
+
+```bash
+cd firmware
+pio run -t upload              # handheld
+pio run -e station -t upload   # stationary repeater
+```
+
+> [!WARNING]
+> Fit the LoRa antenna before you power the board: transmitting without one can
+> destroy the radio. Then choose **your own** region in Settings. The radio stays
+> off until you do.
+
+You can also run stock Meshtastic: the board files and patches are in
+[firmware/meshtastic-variant/](firmware/meshtastic-variant/), and
+`firmware/setup-meshtastic.sh` sets it up.
+
+## Known issues in R1
+
+- The charger's `~CHG` pin isn't connected, so the firmware works out "charging" and
+  "full" from voltages instead of reading them. The next revision should wire
+  `U6` pin 9 to `IO7` or `IO47`.
+- `U3`'s ground pad has no paste opening and has to be soldered by hand (see
+  [Assembly notes](#assembly-notes)).
+- The accelerometer interrupt is on `IO48`, which can't wake the ESP32-S3 from deep
+  sleep, only from light sleep.
+- There is no battery reverse-polarity protection.
 
 ## Repository notes
 
 `.history/` is KiCad 10's Local History — a separate nested git repository of
 autosaves. It is gitignored and should stay that way. Delete it freely if you
 don't need the local undo history.
+
+## Contributing
+
+Bug reports, build photos and pull requests are welcome in the
+[issues](https://github.com/luthfai/meshthingy/issues). For a firmware problem, say
+which build you use, your region and preset, and include the serial log
+(`pio device monitor`). Remove your WiFi name and location from it first.
+
+## License
+
+Copyright (C) 2026 luthfai. The hardware design, firmware and documentation are
+free under the [GNU General Public License v3.0](LICENSE): build, sell and change
+them, but share your changes under the same terms. They come with **no warranty**.
+
+The part symbols, footprints and 3D models in [libs/](libs/) come from their
+manufacturers and from part libraries such as SnapMagic (SnapEDA). They stay under
+their owners' terms and aren't covered by this license.
 
 ---
 

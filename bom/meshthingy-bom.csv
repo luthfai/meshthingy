@@ -31,7 +31,7 @@
 30,1,U4,HT-RA62,"LoRa module, SX1262, SPI",Heltec Automation,HT-RA62-HF,Ai-Thinker-Ra-01-LoRa,"Choose HT-RA62-HF for 863-928 MHz, HT-RA62-LF for 433/470 MHz"
 31,1,U5,TMHU26,"Lever / jog switch: CW, CCW, push",,,tmhu26,Push also powers the board on (via D7)
 32,1,U6,BQ24072RGT,"Li-ion charger with power path, VQFN-16",Texas Instruments,BQ24072RGTR,VQFN-16-1EP_3x3mm_P0.5mm_EP1.6x1.6mm,
-33,1,U7,ESP32-S3-WROOM-1,"ESP32-S3 module, Wi-Fi + BLE, PCB antenna",Espressif,ESP32-S3-WROOM-1-N?R? (TBD),ESP32-S3-WROOM-1,"TODO pick variant (e.g. -N8R2 / -N16R8). Do NOT use 1.8 V ""-V"" variants: IO47/IO48 are used"
+33,1,U7,ESP32-S3-WROOM-1,"ESP32-S3 module, Wi-Fi + BLE, PCB antenna",Espressif,ESP32-S3-WROOM-1-N16R8,ESP32-S3-WROOM-1,"The firmware needs 16 MB flash + 8 MB PSRAM. Do NOT use 1.8 V ""-V"" variants: IO47/IO48 are used"
 34,1,U8,AT24C32A,"I2C EEPROM 32 Kbit, TSSOP-8 (GPS)",Microchip,AT24CS32-XHM-T,TSSOP-8_4.4x3mm_P0.65mm,"32 Kbit I2C EEPROM, TSSOP-8 (symbol is AT24CS32-XHM)"
 35,1,U9,BME280,"Temperature / humidity / pressure sensor, LGA-8",Bosch Sensortec,BME280,Bosch_LGA-8_2.5x2.5mm_P0.65mm_ClockwisePinNumbering,
 36,1,U10,LIS3DSHTR,"3-axis accelerometer, LGA-16",STMicroelectronics,LIS3DSHTR,LGA16R50P5X3_300X300X100N,
