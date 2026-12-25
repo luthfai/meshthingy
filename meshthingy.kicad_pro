@@ -854,7 +854,7 @@
         "uuid": "e4d6fcd6-7415-4955-88fd-f0e430797514"
       }
     ],
-    "used_designators": "VS1,TP12-23,TP26,JP1-4,RST1,LS1-2,G1-2,#PWR1-68,U1-11,D1-9,SDA1,C1-25,MOSI1,J1-5,Q1-4,BZ1,CSN1,SLC1,R1-24,BOOT1,L1-2,E1,IC1,MISO1,SW1-4,AE1,CLK1",
+    "used_designators": "J1-5,MOSI1,SDA1,D1-9,U1-11,C1-25,G1-2,LS1-2,RST1,#PWR1-68,JP1-4,TP12-23,TP26,VS1,CLK1,AE1,SW1-4,MISO1,IC1,E1,L1-2,BOOT1,R1-24,SLC1,CSN1,BZ1,Q1-4",
     "variants": []
   },
   "sheets": [
