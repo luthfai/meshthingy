@@ -7,7 +7,7 @@
 <sub>KiCad 10 · 2-layer · 71 × 46 mm · ESP32-S3 + SX1262 LoRa · USB-C · Li-Ion · hardware rev R1</sub>
 
 <p align="center">
-  <img src="docs/meshthingy-f.png" alt="meshthingy board, front view" width="820">
+  <img src="docs/meshthingy.jpg" alt="meshthingy board with its OLED screen on, black soldermask and gold SMA connector" width="820">
 </p>
 
 > [!NOTE]
@@ -218,12 +218,21 @@ prototype fab at standard tolerances.
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/meshthingy-f.png" alt="Front, populated" width="100%"><br>
-      <sub><b>Front</b> — LoRa and GNSS modules, ESP32-S3, USB-C, buzzer, GPS backup cell, motor driver</sub>
+      <img src="docs/meshthingy-front.jpg" alt="Front with the OLED fitted" width="100%"><br>
+      <sub><b>Front</b> — with the OLED fitted, showing the firmware's message list</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/meshthingy-b.png" alt="Back, populated" width="100%"><br>
+      <img src="docs/meshthingy-parts.jpg" alt="Front without the OLED" width="100%"><br>
+      <sub><b>Under the OLED</b> — power path, sensors and GPS backup cell</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/meshthingy-back.jpg" alt="Back" width="100%"><br>
       <sub><b>Back</b> — labelled test points for every bus, vibration motor pads (<code>JP1</code>, silkscreen <code>VBR</code>), repo QR code</sub>
+    </td>
+    <td width="50%" align="center">
+      <sub>These are 3D renders made in Blender from the KiCad files, not photos.</sub>
     </td>
   </tr>
 </table>
@@ -250,15 +259,9 @@ The RF section is deliberately sparse: the pours are cut back under the antenna
 connectors, the ESP32's PCB antenna hangs over a board cut-out, and the GPS
 keepout is marked on the silkscreen so nothing gets placed under it during assembly.
 
-Regenerate the 3D renders and layer plots after any layout change (the renders
-are trimmed with ImageMagick):
+Regenerate the layer plots after any layout change:
 
 ```bash
-kicad-cli pcb render --output /tmp/f.png --side top    --quality high --width 2000 --height 1300 meshthingy.kicad_pcb
-kicad-cli pcb render --output /tmp/b.png --side bottom --quality high --width 2000 --height 1300 meshthingy.kicad_pcb
-magick /tmp/f.png -trim +repage -bordercolor none -border 24 docs/meshthingy-f.png
-magick /tmp/b.png -trim +repage -bordercolor none -border 24 docs/meshthingy-b.png
-
 kicad-cli pcb export svg --output docs/layers-front.svg \
   --layers "F.Cu,F.SilkS,Edge.Cuts" \
   --page-size-mode 2 --exclude-drawing-sheet --check-zones --mode-single \
