@@ -1,0 +1,13 @@
+diff --git a/platformio.ini b/platformio.ini
+index 4560bfa..d47df06 100644
+--- a/platformio.ini
++++ b/platformio.ini
+@@ -2,7 +2,7 @@
+ ; https://docs.platformio.org/page/projectconf.html
+ 
+ [platformio]
+-default_envs = tbeam
++default_envs = meshthingy
+ 
+ extra_configs =
+ 	variants/*/*.ini

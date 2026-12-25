@@ -1,0 +1,278 @@
+diff --git a/src/configuration.h b/src/configuration.h
+index 87fc3ef..bc93ed3 100644
+--- a/src/configuration.h
++++ b/src/configuration.h
+@@ -261,6 +261,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ #define MLX90632_ADDR 0x3A
+ #define DFROBOT_LARK_ADDR 0x42
+ #define DFROBOT_RAIN_ADDR 0x1d
++#define LIS3DSH_ADDR 0x1d
+ #define NAU7802_ADDR 0x2A
+ #define MAX30102_ADDR 0x57
+ #define SCD4X_ADDR 0x62
+diff --git a/src/detect/ScanI2C.cpp b/src/detect/ScanI2C.cpp
+index aa25ab5..1bb14f9 100644
+--- a/src/detect/ScanI2C.cpp
++++ b/src/detect/ScanI2C.cpp
+@@ -37,9 +37,9 @@ ScanI2C::FoundDevice ScanI2C::firstKeyboard() const
+ 
+ ScanI2C::FoundDevice ScanI2C::firstAccelerometer() const
+ {
+-    ScanI2C::DeviceType types[] = {MPU6050,  LIS3DH,   BMA423, LSM6DS3, BMX160,   STK8BAXX,
+-                                   ICM20948, QMA6100P, BMM150, BMI270,  ICM42607P};
+-    return firstOfOrNONE(11, types);
++    ScanI2C::DeviceType types[] = {MPU6050,  LIS3DH,   BMA423, LSM6DS3, BMX160,    STK8BAXX,
++                                   ICM20948, QMA6100P, BMM150, BMI270,  ICM42607P, LIS3DSH};
++    return firstOfOrNONE(12, types);
+ }
+ 
+ ScanI2C::FoundDevice ScanI2C::firstMagnetometer() const
+diff --git a/src/detect/ScanI2C.h b/src/detect/ScanI2C.h
+index 7c4f2f0..7a74a60 100644
+--- a/src/detect/ScanI2C.h
++++ b/src/detect/ScanI2C.h
+@@ -99,6 +99,7 @@ class ScanI2C
+         CW2015,
+         SCD30,
+         ADS1115,
++        LIS3DSH,
+     } DeviceType;
+ 
+     // typedef uint8_t DeviceAddress;
+diff --git a/src/detect/ScanI2CTwoWire.cpp b/src/detect/ScanI2CTwoWire.cpp
+index fe5d727..92501b0 100644
+--- a/src/detect/ScanI2CTwoWire.cpp
++++ b/src/detect/ScanI2CTwoWire.cpp
+@@ -646,7 +646,16 @@ void ScanI2CTwoWire::scanPort(I2CPort port, uint8_t *address, uint8_t asize)
+                 SCAN_SIMPLE_CASE(MLX90632_ADDR, MLX90632, "MLX90632", (uint8_t)addr.address);
+                 SCAN_SIMPLE_CASE(NAU7802_ADDR, NAU7802, "NAU7802", (uint8_t)addr.address);
+                 SCAN_SIMPLE_CASE(MAX1704X_ADDR, MAX17048, "MAX17048", (uint8_t)addr.address);
+-                SCAN_SIMPLE_CASE(DFROBOT_RAIN_ADDR, DFROBOT_RAIN, "DFRobot Rain Gauge", (uint8_t)addr.address);
++            case DFROBOT_RAIN_ADDR: // same as LIS3DSH_ADDR
++                registerValue = getRegisterValue(ScanI2CTwoWire::RegisterLocation(addr, 0x0F), 1);
++                if (registerValue == 0x3F) { // LIS3DSH WHO_AM_I
++                    type = LIS3DSH;
++                    logFoundDevice("LIS3DSH", (uint8_t)addr.address);
++                } else {
++                    type = DFROBOT_RAIN;
++                    logFoundDevice("DFRobot Rain Gauge", (uint8_t)addr.address);
++                }
++                break;
+                 SCAN_SIMPLE_CASE(LTR390UV_ADDR, LTR390UV, "LTR390UV", (uint8_t)addr.address);
+                 SCAN_SIMPLE_CASE(PCT2075_ADDR, PCT2075, "PCT2075", (uint8_t)addr.address);
+                 SCAN_SIMPLE_CASE(SCD30_ADDR, SCD30, "SCD30", (uint8_t)addr.address);
+diff --git a/src/motion/AccelerometerThread.h b/src/motion/AccelerometerThread.h
+index 8854ccf..9c32b02 100644
+--- a/src/motion/AccelerometerThread.h
++++ b/src/motion/AccelerometerThread.h
+@@ -18,6 +18,7 @@
+ #include "ICM20948Sensor.h"
+ #include "ICM42607PSensor.h"
+ #include "LIS3DHSensor.h"
++#include "LIS3DSHSensor.h"
+ #include "LSM6DS3Sensor.h"
+ #include "MPU6050Sensor.h"
+ #include "MotionSensor.h"
+@@ -101,6 +102,9 @@ class AccelerometerThread : public concurrency::OSThread
+         case ScanI2C::DeviceType::LIS3DH:
+             sensor = new LIS3DHSensor(device);
+             break;
++        case ScanI2C::DeviceType::LIS3DSH:
++            sensor = new LIS3DSHSensor(device);
++            break;
+         case ScanI2C::DeviceType::LSM6DS3:
+             sensor = new LSM6DS3Sensor(device);
+             break;
+diff --git a/src/motion/LIS3DSHSensor.cpp b/src/motion/LIS3DSHSensor.cpp
+new file mode 100644
+index 0000000..9c62095
+--- /dev/null
++++ b/src/motion/LIS3DSHSensor.cpp
+@@ -0,0 +1,145 @@
++#include "LIS3DSHSensor.h"
++#include "NodeDB.h"
++
++#if !defined(ARCH_STM32WL) && !MESHTASTIC_EXCLUDE_I2C
++
++namespace
++{
++constexpr uint8_t REG_WHO_AM_I = 0x0F;
++constexpr uint8_t REG_CTRL_REG4 = 0x20;
++constexpr uint8_t REG_CTRL_REG5 = 0x24;
++constexpr uint8_t REG_CTRL_REG6 = 0x25;
++constexpr uint8_t REG_OUT_X_L = 0x28;
++constexpr uint8_t REG_FIFO_CTRL = 0x2E;
++constexpr uint8_t REG_FIFO_SRC = 0x2F;
++constexpr uint8_t WHO_AM_I_VALUE = 0x3F;
++
++constexpr uint8_t ODR_100HZ_XYZ = 0x67;
++constexpr uint8_t SCALE_2G = 0x00;
++constexpr uint8_t FIFO_EN_ADD_INC = 0x50;
++constexpr uint8_t FIFO_STREAM = 0x40;
++
++constexpr int32_t MG_PER_LSB_X100 = 6; // 0.06 mg/digit at +/-2 g
++
++// Thresholds in mg, tuned for a hand-held board
++constexpr int32_t MOTION_THRESHOLD_MG = 150; // pick-up / tilt away from the resting orientation
++constexpr int32_t TAP_THRESHOLD_MG = 700;    // sample-to-sample jump at 100 Hz
++constexpr uint32_t TAP_DEADTIME_MS = 80;     // ignore ringing after a tap
++constexpr uint32_t DOUBLE_TAP_MIN_MS = 100;
++constexpr uint32_t DOUBLE_TAP_MAX_MS = 500;
++} // namespace
++
++LIS3DSHSensor::LIS3DSHSensor(ScanI2C::FoundDevice foundDevice) : MotionSensor::MotionSensor(foundDevice) {}
++
++bool LIS3DSHSensor::writeRegister(uint8_t reg, uint8_t value)
++{
++    bus->beginTransmission(deviceAddress());
++    bus->write(reg);
++    bus->write(value);
++    return bus->endTransmission() == 0;
++}
++
++bool LIS3DSHSensor::readRegisters(uint8_t reg, uint8_t *buf, uint8_t len)
++{
++    bus->beginTransmission(deviceAddress());
++    bus->write(reg);
++    if (bus->endTransmission(false) != 0)
++        return false;
++    if (bus->requestFrom(deviceAddress(), len) != len)
++        return false;
++    for (uint8_t i = 0; i < len; i++)
++        buf[i] = bus->read();
++    return true;
++}
++
++bool LIS3DSHSensor::init()
++{
++#if WIRE_INTERFACES_COUNT == 2
++    bus = (devicePort() == ScanI2C::I2CPort::WIRE1) ? &Wire1 : &Wire;
++#else
++    bus = &Wire;
++#endif
++
++    uint8_t id = 0;
++    if (!readRegisters(REG_WHO_AM_I, &id, 1) || id != WHO_AM_I_VALUE) {
++        LOG_DEBUG("LIS3DSH init failed, WHO_AM_I 0x%02x", id);
++        return false;
++    }
++
++    bool ok = writeRegister(REG_CTRL_REG4, ODR_100HZ_XYZ) && writeRegister(REG_CTRL_REG5, SCALE_2G) &&
++              writeRegister(REG_CTRL_REG6, FIFO_EN_ADD_INC) && writeRegister(REG_FIFO_CTRL, FIFO_STREAM);
++    LOG_DEBUG("LIS3DSH init %s", ok ? "ok" : "failed");
++    return ok;
++}
++
++void LIS3DSHSensor::processSample(int16_t x, int16_t y, int16_t z, bool &motion, bool &doubleTap)
++{
++    if (!primed) {
++        baseX = (int32_t)x << 4;
++        baseY = (int32_t)y << 4;
++        baseZ = (int32_t)z << 4;
++        prevX = x;
++        prevY = y;
++        prevZ = z;
++        primed = true;
++        return;
++    }
++
++    // Gravity follows slowly (time constant ~160 ms), so a sustained tilt or a
++    // pick-up shows up as a deviation from it.
++    baseX += x - (baseX >> 4);
++    baseY += y - (baseY >> 4);
++    baseZ += z - (baseZ >> 4);
++    int32_t deviation = abs(x - (baseX >> 4)) + abs(y - (baseY >> 4)) + abs(z - (baseZ >> 4));
++    if (deviation > MOTION_THRESHOLD_MG)
++        motion = true;
++
++    int32_t jerk = abs(x - prevX) + abs(y - prevY) + abs(z - prevZ);
++    prevX = x;
++    prevY = y;
++    prevZ = z;
++
++    uint32_t now = millis();
++    if (jerk > TAP_THRESHOLD_MG && now - lastTapMs > TAP_DEADTIME_MS) {
++        lastTapMs = now;
++        uint32_t sinceFirst = now - firstTapMs;
++        if (firstTapMs && sinceFirst >= DOUBLE_TAP_MIN_MS && sinceFirst <= DOUBLE_TAP_MAX_MS) {
++            doubleTap = true;
++            firstTapMs = 0;
++        } else {
++            firstTapMs = now;
++        }
++    }
++}
++
++int32_t LIS3DSHSensor::runOnce()
++{
++    uint8_t fifoSrc = 0;
++    if (!readRegisters(REG_FIFO_SRC, &fifoSrc, 1))
++        return MOTION_SENSOR_CHECK_INTERVAL_MS;
++
++    bool motion = false;
++    bool doubleTap = false;
++    uint8_t samples = fifoSrc & 0x1F;
++    for (uint8_t i = 0; i < samples; i++) {
++        uint8_t raw[6];
++        if (!readRegisters(REG_OUT_X_L, raw, sizeof(raw)))
++            break;
++        int16_t x = (int16_t)(raw[1] << 8 | raw[0]) * MG_PER_LSB_X100 / 100;
++        int16_t y = (int16_t)(raw[3] << 8 | raw[2]) * MG_PER_LSB_X100 / 100;
++        int16_t z = (int16_t)(raw[5] << 8 | raw[4]) * MG_PER_LSB_X100 / 100;
++        processSample(x, y, z, motion, doubleTap);
++    }
++
++    if (config.device.double_tap_as_button_press && doubleTap) {
++        buttonPress();
++        return 500;
++    }
++    if (config.display.wake_on_tap_or_motion && (motion || doubleTap))
++        wakeScreen();
++
++    // The 32-sample FIFO lasts 320 ms at 100 Hz, plenty for this poll rate
++    return MOTION_SENSOR_CHECK_INTERVAL_MS;
++}
++
++#endif
+diff --git a/src/motion/LIS3DSHSensor.h b/src/motion/LIS3DSHSensor.h
+new file mode 100644
+index 0000000..76ac04e
+--- /dev/null
++++ b/src/motion/LIS3DSHSensor.h
+@@ -0,0 +1,36 @@
++#pragma once
++#ifndef _LIS3DSH_SENSOR_H_
++#define _LIS3DSH_SENSOR_H_
++
++#include "MotionSensor.h"
++
++#if !defined(ARCH_STM32WL) && !MESHTASTIC_EXCLUDE_I2C
++
++// ST LIS3DSH, driven over raw registers (its tap engine is a programmable state
++// machine, so tap and motion are detected in software from the FIFO instead).
++class LIS3DSHSensor : public MotionSensor
++{
++  private:
++    TwoWire *bus = nullptr;
++
++    // Low-pass gravity estimate and previous sample, in mg
++    int32_t baseX = 0, baseY = 0, baseZ = 0;
++    int16_t prevX = 0, prevY = 0, prevZ = 0;
++    bool primed = false;
++
++    uint32_t lastTapMs = 0;
++    uint32_t firstTapMs = 0;
++
++    bool writeRegister(uint8_t reg, uint8_t value);
++    bool readRegisters(uint8_t reg, uint8_t *buf, uint8_t len);
++    void processSample(int16_t x, int16_t y, int16_t z, bool &motion, bool &doubleTap);
++
++  public:
++    explicit LIS3DSHSensor(ScanI2C::FoundDevice foundDevice);
++    virtual bool init() override;
++    virtual int32_t runOnce() override;
++};
++
++#endif
++
++#endif

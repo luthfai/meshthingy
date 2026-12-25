@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Builds src/apps/cat_assets.h, which switches on the Silly cat app. The art
+isn't in the repository, so bring your own:
+
+  - a GIF on a light background -> 64 x 64 1-bit frames (U8g2 XBM order: rows
+    of bytes, LSB = leftmost pixel). Outlines lit, tan areas as sparse dots.
+  - a MIDI file -> the tune for the buzzer: track 0, the highest note sounding
+    at each moment, as {Hz, ms} pairs (Hz 0 = rest).
+
+Usage, from the firmware folder:
+  python3 -I tools/cat_assets.py path/to/dance.gif path/to/tune.mid
+Needs Pillow (pip install pillow).
+"""
+import os
+import struct
+import sys
+
+from PIL import Image, ImageSequence
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FW = os.path.dirname(HERE)
+if len(sys.argv) != 3:
+    sys.exit("usage: cat_assets.py dance.gif tune.mid")
+GIF, MID = sys.argv[1:]
+OUT = os.path.join(FW, "src", "apps", "cat_assets.h")
+S = 64
+
+
+def frames():
+    im = Image.open(GIF)
+    rgb = []
+    delay = im.info.get("duration", 40)
+    for f in ImageSequence.Iterator(im):
+        f = f.convert("RGBA")
+        bg = Image.new("RGBA", f.size, (255, 255, 255, 255))
+        bg.alpha_composite(f)
+        rgb.append(bg.convert("RGB"))
+    # One square crop around the cat in every frame, so it doesn't jump
+    x0 = y0 = 10**9
+    x1 = y1 = 0
+    for f in rgb:
+        b = f.convert("L").point(lambda v: 255 if v < 240 else 0).getbbox()
+        x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
+    side = max(x1 - x0, y1 - y0)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    box = (int(cx - side / 2), int(cy - side / 2), int(cx - side / 2) + side, int(cy - side / 2) + side)
+    out = []
+    for f in rgb:
+        px = f.crop(box).resize((S, S), Image.LANCZOS).load()
+        rows = []
+        for y in range(S):
+            row = bytearray(S // 8)
+            for x in range(S):
+                r, g, b = px[x, y]
+                lum = (r * 299 + g * 587 + b * 114) / 1000
+                lit = lum < 150 or (lum < 225 and r > g > b and x % 2 == 0 and y % 2 == 0)
+                if lit:
+                    row[x // 8] |= 1 << (x % 8)
+            rows.append(row)
+        out.append(b"".join(rows))
+    return out, delay
+
+
+def vlq(d, i):
+    v = 0
+    while True:
+        b = d[i]
+        i += 1
+        v = (v << 7) | (b & 0x7F)
+        if not b & 0x80:
+            return v, i
+
+
+def melody():
+    d = open(MID, "rb").read()
+    _, ntr, div = struct.unpack(">HHH", d[8:14])
+    i = 8 + struct.unpack(">I", d[4:8])[0]
+    tempo = 500000
+    # Track 0 only (the tune, with its octave doublings)
+    assert d[i:i + 4] == b"MTrk"
+    ln = struct.unpack(">I", d[i + 4:i + 8])[0]
+    j, end, tick, run, ev = i + 8, i + 8 + ln, 0, 0, []
+    while j < end:
+        dt, j = vlq(d, j)
+        tick += dt
+        st = d[j]
+        if st < 0x80:
+            st = run
+        else:
+            j += 1
+        if st == 0xFF:
+            typ = d[j]
+            n, j = vlq(d, j + 1)
+            if typ == 0x51:
+                tempo = int.from_bytes(d[j:j + n], "big")
+            j += n
+        elif st in (0xF0, 0xF7):
+            n, j = vlq(d, j)
+            j += n
+        else:
+            run = st
+            kind = st & 0xF0
+            if kind in (0xC0, 0xD0):
+                j += 1
+                continue
+            a, b = d[j], d[j + 1]
+            j += 2
+            if kind == 0x90 and b > 0:
+                ev.append((tick, 1, a))
+            elif kind == 0x80 or kind == 0x90:
+                ev.append((tick, 0, a))
+    ms_per_tick = tempo / 1000 / div
+    # Walk the events: the top sounding note, retriggered by a new note-on of it
+    active = {}
+    segs = []  # (start tick, note or 0)
+    ev.sort(key=lambda e: (e[0], e[1]))  # offs before ons at the same tick
+    k = 0
+    while k < len(ev):
+        t = ev[k][0]
+        new_top_on = None
+        while k < len(ev) and ev[k][0] == t:
+            _, on, n = ev[k]
+            if on:
+                active[n] = active.get(n, 0) + 1
+                new_top_on = n if new_top_on is None else max(new_top_on, n)
+            elif n in active:
+                active[n] -= 1
+                if not active[n]:
+                    del active[n]
+            k += 1
+        top = max(active) if active else 0
+        retrigger = new_top_on is not None and new_top_on == top
+        if not segs or segs[-1][1] != top or retrigger:
+            segs.append((t, top))
+    segs.append((ev[-1][0], 0))
+    notes = []
+    for (t, n), (t2, _) in zip(segs, segs[1:]):
+        ms = round((t2 - t) * ms_per_tick)
+        if ms <= 0:
+            continue
+        hz = round(440 * 2 ** ((n - 69) / 12)) if n else 0
+        if notes and notes[-1][0] == 0 and hz == 0:
+            notes[-1] = (0, notes[-1][1] + ms)
+        else:
+            notes.append((hz, ms))
+    while notes and notes[-1][0] == 0:
+        notes.pop()
+    return notes
+
+
+def main():
+    fr, delay = frames()
+    mel = melody()
+    with open(OUT, "w") as f:
+        f.write("// Generated by tools/cat_assets.py - don't edit.\n")
+        f.write("#pragma once\n#include <stdint.h>\n#include \"sound.h\"\n\n")
+        f.write(f"static const int CAT_W = {S}, CAT_H = {S}, CAT_FRAMES = {len(fr)}, CAT_FRAME_MS = {delay};\n")
+        f.write(f"static const uint8_t CAT_BITS[CAT_FRAMES][{S * S // 8}] = {{\n")
+        for b in fr:
+            f.write("  {" + ",".join(str(x) for x in b) + "},\n")
+        f.write("};\n\n")
+        total = sum(ms for _, ms in mel)
+        f.write(f"// Mozart, Symphony No. 40 (the ringtone arrangement): {len(mel)} notes, {total / 1000:.1f} s\n")
+        f.write(f"static const Note CAT_TUNE[] = {{\n")
+        for k in range(0, len(mel), 10):
+            f.write("  " + " ".join(f"{{{hz}, {ms}}}," for hz, ms in mel[k:k + 10]) + "\n")
+        f.write("};\n")
+        f.write("static const int CAT_TUNE_LEN = sizeof CAT_TUNE / sizeof CAT_TUNE[0];\n")
+    print(f"{OUT}: {len(fr)} frames, {len(mel)} notes, {sum(ms for _, ms in mel) / 1000:.1f} s")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

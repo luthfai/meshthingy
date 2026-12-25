@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>meshthingy icon preview</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 14px system-ui, sans-serif; background: #1b1d21; color: #ddd; margin: 24px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.note { color: #999; margin: 0 0 16px; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  textarea { width: 360px; height: 420px; background: #111; color: #ddd; border: 1px solid #444;
+             border-radius: 6px; padding: 8px; font: 13px ui-monospace, monospace; }
+  .panel { background: #111; border: 1px solid #333; border-radius: 6px; padding: 12px; }
+  .panel h2 { font-size: 13px; font-weight: 600; color: #aaa; margin: 0 0 8px; }
+  .grid { display: grid; gap: 1px; background: #333; border: 1px solid #333; cursor: pointer;
+          user-select: none; }
+  .grid div { width: 20px; height: 20px; background: #000; }
+  .grid div.on { background: #cfe8ff; }
+  .grid div:hover { outline: 1px solid #f80; outline-offset: -1px; }
+  canvas { image-rendering: pixelated; background: #000; display: block; }
+  .sizes { display: flex; gap: 16px; align-items: flex-end; }
+  .sizes figure { margin: 0; text-align: center; }
+  .sizes figcaption { font-size: 11px; color: #888; margin-top: 4px; }
+  .err { color: #f77; min-height: 1.2em; margin-top: 6px; }
+  button { background: #2a2d33; color: #ddd; border: 1px solid #555; border-radius: 4px;
+           padding: 5px 10px; cursor: pointer; margin-right: 6px; }
+  button:hover { background: #353941; }
+  select { background: #2a2d33; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 4px; }
+</style>
+</head>
+<body>
+<h1>meshthingy icon preview</h1>
+<p class="note">Paste an icon from <code>src/icons.cpp</code> (one or several <code>const Icon … = {{ … }};</code> blocks).
+  <code>#</code> = lit, <code>.</code> = off. Click or drag on the big grid to draw: the code updates as you go.</p>
+
+<div class="row">
+  <div>
+    <textarea id="src" spellcheck="false"></textarea>
+    <div class="err" id="err"></div>
+    <button id="copy">Copy code</button>
+    <button id="clear">Clear icon</button>
+    <button id="invert">Invert</button>
+  </div>
+
+  <div class="panel">
+    <h2>Edit <select id="pick"></select></h2>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="panel">
+    <h2>On the OLED (actual pixels, zoomed)</h2>
+    <div class="sizes">
+      <figure><canvas id="c1"></canvas><figcaption>1× (launcher neighbours)</figcaption></figure>
+      <figure><canvas id="c2"></canvas><figcaption>2× (launcher, selected)</figcaption></figure>
+    </div>
+    <h2 style="margin-top:16px">Launcher mock-up (128 × 64)</h2>
+    <canvas id="screen"></canvas>
+  </div>
+</div>
+
+<script>
+const ZOOM = 4;                       // screen pixels per OLED pixel in the previews
+const LIT = '#cfe8ff';
+const src = document.getElementById('src');
+const err = document.getElementById('err');
+const pick = document.getElementById('pick');
+const grid = document.getElementById('grid');
+
+src.value = `const Icon ICON_CAT = {{
+    "..#.........#...",
+    ".##........##...",
+    ".#.#......#.#...",
+    ".#..######..#...",
+    "#............#..",
+    "#..##....##..#..",
+    "#..##....##..#..",
+    "#............#..",
+    "#.....##.....#..",
+    "#.#...##...#.#..",
+    ".#.#......#.#..#",
+    ".#...#..#...#.#.",
+    "..#...##...#..#.",
+    "...########...#.",
+    "...#......#..#..",
+    "...##....##.#...",
+}};`;
+
+let icons = [];   // [{name, rows: [string]}]
+let current = 0;
+
+// Every "const Icon NAME = {{ ... }};" block; without one, all quoted strings form one icon.
+function parse(text) {
+  const out = [];
+  const re = /const\s+Icon\w*\s+(\w+)\s*=\s*\{\{([\s\S]*?)\}\}/g;
+  let m;
+  while ((m = re.exec(text))) out.push({ name: m[1], rows: [...m[2].matchAll(/"([^"]*)"/g)].map(r => r[1]) });
+  if (!out.length) {
+    const rows = [...text.matchAll(/"([^"]*)"/g)].map(r => r[1]);
+    if (rows.length) out.push({ name: 'icon', rows });
+  }
+  return out;
+}
+
+function check(icon) {
+  const w = Math.max(...icon.rows.map(r => r.length));
+  const bad = icon.rows.findIndex(r => r.length !== w);
+  if (bad >= 0) return `${icon.name}: row ${bad + 1} has ${icon.rows[bad].length} characters, others have ${w}`;
+  if (icon.rows.length !== w) return `${icon.name}: ${icon.rows.length} rows of ${w} (expected square, e.g. 16 × 16)`;
+  const odd = icon.rows.join('').replace(/[#.]/g, '');
+  if (odd) return `${icon.name}: unexpected character "${odd[0]}" (use # and .)`;
+  return '';
+}
+
+function lit(icon, x, y) { return (icon.rows[y] || '')[x] === '#'; }
+
+function toCode(list) {
+  return list.map(ic => `const Icon ${ic.name} = {{\n` + ic.rows.map(r => `    "${r}",`).join('\n') + '\n}};').join('\n\n');
+}
+
+function drawIcon(ctx, icon, ox, oy, scale) {
+  ctx.fillStyle = LIT;
+  icon.rows.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c === '#') ctx.fillRect((ox + x * scale) * ZOOM, (oy + y * scale) * ZOOM, scale * ZOOM, scale * ZOOM);
+  }));
+}
+
+function canvas(id, w, h) {
+  const c = document.getElementById(id);
+  c.width = w * ZOOM; c.height = h * ZOOM;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
+  return ctx;
+}
+
+function render() {
+  const icon = icons[current];
+  if (!icon) return;
+  const n = icon.rows.length, w = icon.rows[0].length;
+
+  // Editable grid
+  grid.style.gridTemplateColumns = `repeat(${w}, 20px)`;
+  grid.innerHTML = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < w; x++) {
+    const d = document.createElement('div');
+    d.dataset.x = x; d.dataset.y = y;
+    if (lit(icon, x, y)) d.className = 'on';
+    grid.appendChild(d);
+  }
+
+  drawIcon(canvas('c1', w, n), icon, 0, 0, 1);
+  drawIcon(canvas('c2', w * 2, n * 2), icon, 0, 0, 2);
+
+  // A rough launcher: header line, the icon big in the middle, label under it
+  const s = canvas('screen', 128, 64);
+  s.fillStyle = LIT;
+  s.fillRect(0, 11 * ZOOM, 128 * ZOOM, ZOOM);
+  s.font = `${8 * ZOOM}px monospace`; s.textBaseline = 'alphabetic';
+  s.fillText('14:02', 1 * ZOOM, 9 * ZOOM);
+  s.fillText('72%', 104 * ZOOM, 9 * ZOOM);
+  drawIcon(s, icon, 64 - w, 12, 2);
+  s.font = `bold ${10 * ZOOM}px sans-serif`; s.textAlign = 'center';
+  s.fillText(icon.name.replace(/^ICON_/, '').toLowerCase(), 64 * ZOOM, 60 * ZOOM);
+  s.textAlign = 'left';
+}
+
+function load(keepPick) {
+  icons = parse(src.value);
+  const problems = icons.map(check).filter(Boolean);
+  err.textContent = !icons.length ? 'No icon found: paste a const Icon block or quoted rows.' : problems.join(' · ');
+  const prev = pick.value;
+  pick.innerHTML = icons.map((ic, i) => `<option value="${i}">${ic.name}</option>`).join('');
+  current = keepPick && prev && +prev < icons.length ? +prev : 0;
+  pick.value = current;
+  if (icons.length && !problems.length) render();
+}
+
+// Drawing on the grid: the first cell's new state sets the paint colour for the drag
+let painting = null;
+function paint(el) {
+  if (!el || el.dataset.x === undefined || painting === null) return;
+  const icon = icons[current], x = +el.dataset.x, y = +el.dataset.y;
+  const row = [...icon.rows[y]];
+  if ((row[x] === '#') === painting) return;
+  row[x] = painting ? '#' : '.';
+  icon.rows[y] = row.join('');
+  src.value = toCode(icons);
+  render();
+}
+grid.addEventListener('mousedown', e => {
+  const el = e.target;
+  if (el.dataset.x === undefined) return;
+  painting = !lit(icons[current], +el.dataset.x, +el.dataset.y);
+  paint(el);
+});
+grid.addEventListener('mouseover', e => { if (e.buttons & 1) paint(e.target); });
+window.addEventListener('mouseup', () => { painting = null; });
+
+src.addEventListener('input', () => load(true));
+pick.addEventListener('change', () => { current = +pick.value; render(); });
+document.getElementById('copy').onclick = () => navigator.clipboard.writeText(src.value);
+document.getElementById('clear').onclick = () => {
+  const ic = icons[current]; if (!ic) return;
+  ic.rows = ic.rows.map(r => '.'.repeat(r.length));
+  src.value = toCode(icons); render();
+};
+document.getElementById('invert').onclick = () => {
+  const ic = icons[current]; if (!ic) return;
+  ic.rows = ic.rows.map(r => [...r].map(c => c === '#' ? '.' : '#').join(''));
+  src.value = toCode(icons); render();
+};
+
+load(false);
+</script>
+</body>
+</html>

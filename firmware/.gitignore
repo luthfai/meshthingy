@@ -1,0 +1,21 @@
+# PlatformIO and editor
+.pio
+.vscode
+__pycache__/
+
+# Yours: home WiFi and local defaults (see include/*.example.h)
+include/secrets.h
+include/owner.h
+
+# Third-party art for the Silly cat app (see tools/cat_assets.py)
+src/apps/cat_assets.h
+/graphics/
+/assets/
+
+# Fetched by setup-meshtastic.sh
+/meshtastic/
+
+# Working notes
+/CLAUDE.md
+/AGENTS.md
+/PLAN-*.md

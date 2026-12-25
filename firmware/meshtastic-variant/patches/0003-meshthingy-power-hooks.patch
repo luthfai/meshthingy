@@ -1,0 +1,46 @@
+diff --git a/src/Power.cpp b/src/Power.cpp
+index ef1143d..518656e 100644
+--- a/src/Power.cpp
++++ b/src/Power.cpp
+@@ -59,6 +59,12 @@
+ #define DELAY_FOREVER portMAX_DELAY
+ #endif
+ 
++#ifdef VARIANT_BATTERY_PERCENT
++// The variant's own state of charge (0-100) from the analog reading, for boards
++// whose ADC sees the charger's output rather than the cell (variant.cpp).
++int variantBatteryPercent(float voltageMv, bool externalPower);
++#endif
++
+ #if defined(BATTERY_PIN) && defined(ARCH_ESP32)
+ 
+ #ifndef BAT_MEASURE_ADC_UNIT // ADC1 is default
+@@ -255,6 +261,10 @@ class AnalogBatteryLevel : public HasBatteryLevel
+         if (v < noBatVolt)
+             return -1; // If voltage is super low assume no battery installed
+ 
++#ifdef VARIANT_BATTERY_PERCENT
++        return variantBatteryPercent(v, isVbusIn());
++#endif
++
+ #ifdef NO_BATTERY_LEVEL_ON_CHARGE
+         // This does not work on a RAK4631 with battery connected
+         if (v > chargingVolt)
+@@ -459,7 +469,7 @@ class AnalogBatteryLevel : public HasBatteryLevel
+             return sgm41562->isInputPowerGood();
+ #endif
+ #ifdef EXT_PWR_DETECT
+-#if defined(HELTEC_CAPSULE_SENSOR_V3) || defined(HELTEC_SENSOR_HUB)
++#if defined(HELTEC_CAPSULE_SENSOR_V3) || defined(HELTEC_SENSOR_HUB) || defined(EXT_PWR_DETECT_ACTIVE_LOW)
+         // if external powered that pin will be pulled down
+         if (digitalRead(EXT_PWR_DETECT) == LOW) {
+             return true;
+@@ -628,7 +638,7 @@ Power::Power() : OSThread("Power")
+ bool Power::analogInit()
+ {
+ #ifdef EXT_PWR_DETECT
+-#if defined(HELTEC_CAPSULE_SENSOR_V3) || defined(HELTEC_SENSOR_HUB)
++#if defined(HELTEC_CAPSULE_SENSOR_V3) || defined(HELTEC_SENSOR_HUB) || defined(EXT_PWR_DETECT_ACTIVE_LOW)
+     pinMode(EXT_PWR_DETECT, INPUT_PULLUP);
+ #else
+     pinMode(EXT_PWR_DETECT, INPUT);
