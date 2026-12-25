@@ -332,7 +332,8 @@ Check these before ordering parts:
 - `U7` — the firmware needs `ESP32-S3-WROOM-1-N16R8` (16 MB flash, 8 MB PSRAM).
   Avoid the 1.8 V `…V` variants: IO47 and IO48 are in use.
 - `C16`, `C25` — voltage rating (≥ 10 V low-ESR tantalum).
-- `U4` — `HT-RA62-HF` for 863–928 MHz, `HT-RA62-LF` for 433/470 MHz.
+- `U4` — `HT-RA62-HF` for 863–928 MHz, `HT-RA62-LF` for 433/470 MHz. Using the SMA
+  connector needs a 0 Ω resistor change on the module, see [Assembly notes](#assembly-notes).
 
 Test points and solder jumpers are left out — they are PCB features, not parts.
 
@@ -366,6 +367,16 @@ kicad-cli pcb drc --output fab/drc.rpt meshthingy.kicad_pcb
 Generated outputs are gitignored — regenerate them, or attach them to a release tag.
 
 ### Assembly notes
+
+> [!IMPORTANT]
+> **To use the SMA connector (`J4`), change the 0 Ω resistor on the LoRa module.**
+> The HT-RA62 has two antenna outputs: the small IPEX (U.FL) socket on the module,
+> and the `ANT` pad that leads to the SMA. A 0 Ω resistor on the module selects
+> which one is connected. On the HT-RA62 modules used for R1 it had to be moved to
+> the `ANT` pad side. Otherwise the SMA antenna isn't connected, and the radio
+> transmits with no antenna. Modules can differ, so check with the manufacturer
+> ([Heltec](https://heltec.org)) for yours. The other option is to leave the resistor
+> alone and plug an antenna into the module's own socket.
 
 `D3`, `D4`, `D6` and `D7` sit in a block of four, and it's easy to fit one the wrong
 way round. `D4` must look exactly like `D7` above it, with its band on the left. If
@@ -413,7 +424,8 @@ pio run -e station -t upload   # stationary repeater
 
 > [!WARNING]
 > Fit the LoRa antenna before you power the board: transmitting without one can
-> destroy the radio. Then choose **your own** region in Settings. The radio stays
+> destroy the radio. The SMA connector only works after a
+> [resistor change on the LoRa module](#assembly-notes). Then choose **your own** region in Settings. The radio stays
 > off until you do.
 
 You can also run stock Meshtastic: the board files and patches are in

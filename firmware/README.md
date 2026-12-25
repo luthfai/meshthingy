@@ -11,8 +11,9 @@ devices, and it works with the Meshtastic phone app over Bluetooth.
 </p>
 
 > [!WARNING]
-> - **Never let the radio transmit without an antenna** on the SMA connector. It
->   can destroy the LoRa module.
+> - **Never let the radio transmit without an antenna.** It can destroy the LoRa
+>   module. The SMA connector only works after a
+>   [0 Ω resistor change on the module](../README.md#assembly-notes).
 > - **Choose the LoRa region you are actually in.** Frequencies and power limits
 >   differ by country. The radio stays off until you pick one.
 
